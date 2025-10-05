@@ -1,0 +1,130 @@
+<?php
+namespace RiseReserve\Integrations;
+
+if (!defined('ABSPATH')) exit;
+
+class Woo
+{
+    const PRODUCT_OPTION = 'risereserve_wc_product_id';
+
+    public function hooks(): void
+    {
+        // 1) Make sure hidden product exists
+        add_action('init', [$this, 'ensure_product']);
+
+        // 2) Copy booking/cart meta to order items when order is created
+        add_action('woocommerce_checkout_create_order_line_item', [$this, 'copy_cart_meta_to_order_item'], 10, 4);
+
+        // 3) Ensure the item price in cart matches our computed booking price
+        add_action('woocommerce_before_calculate_totals', [$this, 'override_prices'], 20, 1);
+
+        // 4) Persist to our tables after payment (cover several success paths)
+        add_action('woocommerce_payment_complete',              [$this, 'persist_rr_bookings'], 10, 1);
+        add_action('woocommerce_order_status_processing',       [$this, 'persist_rr_bookings'], 10, 1);
+        add_action('woocommerce_order_status_completed',        [$this, 'persist_rr_bookings'], 10, 1);
+
+        // 5) Optional: handle cancel/refund
+        add_action('woocommerce_order_status_cancelled', [$this, 'on_order_cancelled'], 10, 1);
+        add_action('woocommerce_order_refunded',        [$this, 'on_order_cancelled'], 10, 1);
+    }
+
+    /** Ensure our hidden product exists (simple, virtual) */
+    public function ensure_product(): void
+    {
+        if (!class_exists('WC_Product')) return;
+
+        $pid = (int) get_option(self::PRODUCT_OPTION, 0);
+        if ($pid && get_post($pid)) return;
+
+        $pid = wp_insert_post([
+            'post_type'   => 'product',
+            'post_status' => 'publish',
+            'post_title'  => 'RiseReserve Booking',
+            'post_content'=> 'Auto-generated booking product',
+        ]);
+        if (is_wp_error($pid)) return;
+
+        update_post_meta($pid, '_regular_price', '0');
+        update_post_meta($pid, '_price', '0');
+        update_post_meta($pid, '_virtual', 'yes');
+        update_post_meta($pid, '_downloadable', 'no');
+        wp_set_object_terms($pid, 'simple', 'product_type');
+
+        // Hide from catalog/search (WC3+: use catalog_visibility taxonomy too if you like)
+        update_post_meta($pid, '_visibility', 'hidden');
+
+        update_option(self::PRODUCT_OPTION, (int)$pid);
+    }
+
+    public static function product_id(): int
+    {
+        return (int) get_option(self::PRODUCT_OPTION, 0);
+    }
+
+    /** Make cart line use our computed price (stored by your /book code as _rr_price) */
+    public function override_prices($cart): void
+    {
+        if (is_admin() && !defined('DOING_AJAX')) return;
+        if (empty($cart)) return;
+
+        foreach ($cart->get_cart() as $ci) {
+            if (isset($ci['_rr_price'])) {
+                $ci['data']->set_price((float)$ci['_rr_price']);
+            }
+        }
+    }
+
+    /**
+     * Copy custom meta from cart item -> order item.
+     * This is the missing link so payment hooks can find booking IDs.
+     */
+    public function copy_cart_meta_to_order_item($item, $cart_item_key, $values, $order): void
+    {
+        // Booking CPT post id set when adding to cart (see snippet in section 2)
+        if (!empty($values['_rr_booking_id']) || !empty($values['rr_booking_id'])) {
+            $val = !empty($values['_rr_booking_id']) ? (int)$values['_rr_booking_id'] : (int)$values['rr_booking_id'];
+            $item->add_meta_data('_rr_booking_id', $val, true);
+        } else {
+            
+        }
+
+        // Also store displayed price for traceability (optional)
+        if (isset($values['_rr_price'])) {
+            $item->add_meta_data('_rr_price', (float)$values['_rr_price'], true);
+        }
+    }
+
+    /** Persist paid bookings into custom tables */
+    public function persist_rr_bookings($order_id): void
+    {
+        $order = wc_get_order($order_id);
+        if (!$order) return;
+
+        // Avoid double-run
+        if ($order->get_meta('_rr_persisted')) return;
+
+        $booking_ids = [];
+        foreach ($order->get_items() as $item) {
+            $bid = (int) $item->get_meta('_rr_booking_id', true);
+            if ($bid) $booking_ids[] = $bid;
+        }
+        if (empty($booking_ids)) return;
+
+        $svc = new \RiseReserve\Domain\BookingService();
+
+        foreach ($booking_ids as $bid) {
+            $svc->persist_from_cpt_to_tables($bid, (int)$order_id);
+        }
+
+        // mark once
+        $order->update_meta_data('_rr_persisted', 1);
+        $order->save();
+    }
+
+    /** Optional: cancel our rows if order is cancelled/refunded */
+    public function on_order_cancelled($order_id): void
+    {
+        $svc = new \RiseReserve\Domain\BookingService();
+        $svc->mark_cancelled_by_order((int)$order_id);
+    }
+}

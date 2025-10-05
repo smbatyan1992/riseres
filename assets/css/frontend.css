@@ -1,0 +1,27 @@
+.rr-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.rr-field{display:flex;flex-direction:column}
+.rr-stepper{display:flex;align-items:center;gap:6px}
+.rr-stepper input[type=number]{width:70px;text-align:center}
+.rr-stepper .rr-minus,.rr-stepper .rr-plus{border:1px solid #ddd;background:#fff;line-height:1;padding:6px 10px;border-radius:6px;cursor:pointer}
+.rr-suffix{margin-left:4px;font-size:.9em;color:#666}
+.rr-btn{border:1px solid #ddd;background:#fff;border-radius:999px;padding:10px 16px;cursor:pointer}
+.rr-primary{background:#ff4db8;border-color:#ff4db8;color:#fff}
+.rr-results-head{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
+.rr-head-filters{display:flex;gap:8px;align-items:center}
+.rr-halls{display:grid;gap:16px}
+.rr-hall{border:1px solid #eee;border-radius:12px;padding:16px;background:#fff}
+.rr-hall-head{display:flex;align-items:center;gap:10px;margin-bottom:8px;color: #000;}
+.rr-slots{display:grid;gap:8px}
+.rr-slot{display:flex;justify-content:space-between;align-items:center;border:1px solid #f0f0f0;padding:10px 12px;border-radius:10px;background:#fafafa;color: #000 !important;}
+.rr-price{font-weight:700;margin-right:auto;margin-left:16px}
+.rr-time{font-variant-numeric:tabular-nums}
+.rr-empty{padding:16px;color:#777}
+
+
+.rr-slot-active { opacity:1; cursor:pointer; }
+.rr-slot-booked { opacity:.55; cursor:not-allowed; position: relative;}
+.rr-badge-booked{
+  position:absolute; top:-8px; right:-6px; transform:rotate(-15deg);
+  background:#2F3A48; color:#fff; font-weight:700; font-size:11px;
+  padding:3px 8px; border-radius:6px; pointer-events:none;
+}
